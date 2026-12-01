@@ -5,6 +5,7 @@ import { Submission, User } from "@/lib/api";
 import { CoverImage } from "@/components/CoverImage";
 import { StarRating } from "@/components/StarRating";
 import { CommentSection } from "@/components/CommentSection";
+import { GitHubRepoBadges } from "@/components/GitHubRepoBadges";
 import { Button } from "@/components/ui/button";
 import {
   X,
@@ -203,6 +204,13 @@ export function ProjectDetailModal({
             <div className="p-4 rounded-xl bg-white/3 border border-white/5 text-sm text-slate-200 leading-relaxed whitespace-pre-line">
               {submission.description}
             </div>
+            <GitHubRepoBadges
+              stars={submission.githubStars}
+              forks={submission.githubForks}
+              language={submission.githubLanguage}
+              description={submission.githubDescription}
+              status={submission.githubStatus}
+            />
           </div>
 
           {/* Mentor Evaluation Box */}
@@ -223,7 +231,7 @@ export function ProjectDetailModal({
               </div>
               {submission.feedback && (
                 <p className="text-sm text-slate-200 italic leading-relaxed pt-1">
-                  "{submission.feedback}"
+                  &ldquo;{submission.feedback}&rdquo;
                 </p>
               )}
             </div>

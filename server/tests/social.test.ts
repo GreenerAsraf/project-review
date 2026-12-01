@@ -11,6 +11,12 @@ const mockTx = {
     deleteMany: jest.fn(),
     count: jest.fn(),
   },
+  projectComment: {
+    create: jest.fn(),
+  },
+  notification: {
+    create: jest.fn(),
+  },
 };
 
 jest.mock("../src/services/prisma", () => ({
@@ -30,6 +36,9 @@ jest.mock("../src/services/prisma", () => ({
       findUnique: jest.fn(),
       create: jest.fn(),
       delete: jest.fn(),
+    },
+    notification: {
+      create: jest.fn(),
     },
     $transaction: jest.fn(async (fn: (tx: typeof mockTx) => Promise<unknown>) =>
       fn(mockTx)
@@ -120,7 +129,7 @@ describe("Task 2: Approved Project Interaction Restrictions & Social Tests", () 
 
       expect(res.status).toBe(403);
       expect(res.body.message).toMatch(/approved/i);
-      expect(prisma.projectComment.create).not.toHaveBeenCalled();
+      expect(mockTx.projectComment.create).not.toHaveBeenCalled();
     });
 
     it("rejects comments on REJECTED submissions with 403 Forbidden", async () => {
@@ -217,7 +226,7 @@ describe("Task 2: Approved Project Interaction Restrictions & Social Tests", () 
         id: "sub-approved",
         status: "APPROVED",
       });
-      (prisma.projectComment.create as jest.Mock).mockResolvedValue({
+      mockTx.projectComment.create.mockResolvedValue({
         id: "comment-1",
         content: "Great engineering!",
         createdAt: new Date(),

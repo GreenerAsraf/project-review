@@ -25,6 +25,8 @@ export const getProfile = async (
         name: true,
         email: true,
         role: true,
+        avatarUrl: true,
+        emailVerified: true,
         createdAt: true,
         updatedAt: true,
       },
@@ -57,7 +59,7 @@ export const updateProfile = async (
       return;
     }
 
-    const { name, currentPassword, newPassword } = req.body as UpdateProfileInput;
+    const { name, avatarUrl, currentPassword, newPassword } = req.body as UpdateProfileInput;
 
     const user = await prisma.user.findUnique({
       where: { id: req.user.userId },
@@ -68,10 +70,14 @@ export const updateProfile = async (
       return;
     }
 
-    const updateData: { name?: string; passwordHash?: string } = {};
+    const updateData: { name?: string; avatarUrl?: string | null; passwordHash?: string } = {};
 
     if (name && name.trim()) {
       updateData.name = name.trim();
+    }
+
+    if (avatarUrl !== undefined) {
+      updateData.avatarUrl = avatarUrl && avatarUrl.trim().length > 0 ? avatarUrl.trim() : null;
     }
 
     if (newPassword) {
@@ -103,6 +109,8 @@ export const updateProfile = async (
         name: true,
         email: true,
         role: true,
+        avatarUrl: true,
+        emailVerified: true,
         createdAt: true,
         updatedAt: true,
       },

@@ -5,16 +5,20 @@ import { useAuth } from "@/context/AuthContext";
 import {
   apiRequest,
   reviewSubmission,
+  getSubmissionReviews,
   Submission,
   MentorStats,
   PaginationMeta,
   MentorSubmissionsResponse,
+  SubmissionReviewItem,
+  RubricScores,
 } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { NavigationBar } from "@/components/NavigationBar";
 import { StarRating } from "@/components/StarRating";
+import { GitHubRepoBadges } from "@/components/GitHubRepoBadges";
 import { useRouter } from "next/navigation";
 import {
   Search,
@@ -67,6 +71,15 @@ export default function MentorDashboard() {
   const [evalStatus, setEvalStatus] = useState<"APPROVED" | "REJECTED">("APPROVED");
   const [evalRating, setEvalRating] = useState<number>(5);
   const [evalFeedback, setEvalFeedback] = useState<string>("");
+  const [evalRubric, setEvalRubric] = useState<RubricScores>({
+    codeQuality: 4,
+    architecture: 4,
+    uiUx: 4,
+    documentation: 4,
+    security: 4,
+    performance: 4,
+  });
+  const [evalHistory, setEvalHistory] = useState<SubmissionReviewItem[]>([]);
   const [evalSubmitting, setEvalSubmitting] = useState<boolean>(false);
   const [evalError, setEvalError] = useState<string | null>(null);
 
@@ -149,6 +162,10 @@ export default function MentorDashboard() {
     setEvalRating(sub.rating ?? 5);
     setEvalFeedback(sub.feedback ?? "");
     setEvalError(null);
+    setEvalHistory([]);
+    getSubmissionReviews(sub.id)
+      .then((res) => setEvalHistory(res.reviews || []))
+      .catch(() => setEvalHistory([]));
   };
 
   // Submit Evaluation Form
@@ -169,6 +186,7 @@ export default function MentorDashboard() {
         status: evalStatus,
         rating: evalStatus === "APPROVED" ? evalRating : undefined,
         feedback: evalFeedback.trim() || undefined,
+        rubricScores: evalStatus === "APPROVED" ? evalRubric : undefined,
       });
 
       showToast(`Submission evaluated successfully as ${evalStatus}!`);
@@ -629,6 +647,15 @@ export default function MentorDashboard() {
                 <p className="text-sm text-slate-300 whitespace-pre-line leading-relaxed bg-white/3 p-4 rounded-xl border border-white/5">
                   {selectedSub.description}
                 </p>
+                <div className="mt-2">
+                  <GitHubRepoBadges
+                    stars={selectedSub.githubStars}
+                    forks={selectedSub.githubForks}
+                    language={selectedSub.githubLanguage}
+                    description={selectedSub.githubDescription}
+                    status={selectedSub.githubStatus}
+                  />
+                </div>
               </div>
 
               {/* Mentor Feedback & Rating Box if already reviewed */}
@@ -649,7 +676,7 @@ export default function MentorDashboard() {
                   </div>
                   {selectedSub.feedback && (
                     <p className="text-sm text-slate-200 italic leading-relaxed pt-1">
-                      "{selectedSub.feedback}"
+                      &ldquo;{selectedSub.feedback}&rdquo;
                     </p>
                   )}
                   {selectedSub.reviewedAt && (
@@ -810,6 +837,42 @@ export default function MentorDashboard() {
                     <p className="text-[11px] text-slate-500 text-center">
                       Click a star to assign rating. 5 = Outstanding, 4 = Very Good, 3 = Solid.
                     </p>
+
+                    {/* 6-Dimension Engineering Rubric */}
+                    <div className="pt-3 border-t border-white/10 grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                      {(
+                        [
+                          ["codeQuality", "Code Quality"],
+                          ["architecture", "Architecture"],
+                          ["uiUx", "UI / UX"],
+                          ["documentation", "Docs"],
+                          ["security", "Security"],
+                          ["performance", "Performance"],
+                        ] as Array<[keyof RubricScores, string]>
+                      ).map(([key, label]) => (
+                        <div key={key} className="space-y-1">
+                          <div className="flex justify-between text-[11px] text-slate-300">
+                            <span>{label}</span>
+                            <span className="font-bold text-amber-400">
+                              {evalRubric[key] ?? 4}/5
+                            </span>
+                          </div>
+                          <input
+                            type="range"
+                            min={1}
+                            max={5}
+                            value={evalRubric[key] ?? 4}
+                            onChange={(e) =>
+                              setEvalRubric((prev) => ({
+                                ...prev,
+                                [key]: Number(e.target.value),
+                              }))
+                            }
+                            className="w-full accent-amber-400 cursor-pointer"
+                          />
+                        </div>
+                      ))}
+                    </div>
                   </div>
                 )}
 
@@ -832,9 +895,33 @@ export default function MentorDashboard() {
                     className="flex w-full rounded-xl border border-white/15 bg-white/5 px-3 py-2.5 text-sm text-white placeholder:text-slate-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-all leading-relaxed"
                   />
                   <p className="text-[11px] text-slate-500">
-                    This feedback will be visible on the student's dashboard and the public showcase.
+                    This feedback will be visible on the student&apos;s dashboard and the public showcase.
                   </p>
                 </div>
+
+                {evalHistory.length > 0 && (
+                  <div className="p-3 rounded-xl bg-white/3 border border-white/10 space-y-2 max-h-40 overflow-y-auto">
+                    <p className="text-xs font-semibold text-slate-300 uppercase tracking-wider">
+                      Mentor Review History ({evalHistory.length})
+                    </p>
+                    {evalHistory.map((rev) => (
+                      <div
+                        key={rev.id}
+                        className="text-xs border-t border-white/5 pt-2 flex flex-col gap-0.5"
+                      >
+                        <div className="flex items-center justify-between text-slate-300">
+                          <span className="font-semibold">
+                            {rev.reviewer?.name || "Mentor"} ({rev.decision})
+                          </span>
+                          <span className="text-amber-400 font-bold">{rev.rating}/5 ★</span>
+                        </div>
+                        {rev.feedback && (
+                          <p className="text-slate-400 italic">{rev.feedback}</p>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
               </CardContent>
 
               <div className="flex items-center justify-end gap-3 p-6 pt-2 border-t border-white/10">

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
 import { NavigationBar } from "@/components/NavigationBar";
 import { UserAvatar } from "@/components/UserAvatar";
+import { ImageUploadField } from "@/components/ImageUploadField";
 import { updateProfile, UpdateProfilePayload } from "@/lib/api";
 import {
   User,
@@ -201,6 +202,7 @@ export default function SettingsPage() {
                 <UserAvatar
                   name={user?.name}
                   email={user?.email}
+                  avatarUrl={user?.avatarUrl}
                   role={user?.role}
                   size="lg"
                   floating={true}
@@ -297,6 +299,32 @@ export default function SettingsPage() {
                   {savingProfile ? "Saving…" : "Save Name"}
                 </button>
               </form>
+
+              <div className="mt-6 pt-6 border-t border-white/10">
+                <ImageUploadField
+                  label="Profile Avatar Image"
+                  purpose="avatar"
+                  value={user?.avatarUrl || ""}
+                  previewClassName="w-24 h-24 rounded-full object-cover mx-auto"
+                  onChange={async (url) => {
+                    try {
+                      const updated = await updateProfile({
+                        avatarUrl: url ? url : null,
+                      });
+                      updateUser({ avatarUrl: updated.avatarUrl ?? null });
+                      addToast(
+                        "success",
+                        url ? "Profile avatar updated!" : "Profile avatar removed."
+                      );
+                    } catch (err: unknown) {
+                      addToast(
+                        "error",
+                        err instanceof Error ? err.message : "Failed to save avatar."
+                      );
+                    }
+                  }}
+                />
+              </div>
             </div>
 
             {/* ── Change Password Card ── */}
@@ -395,6 +423,32 @@ export default function SettingsPage() {
                   {savingPassword ? "Updating…" : "Change Password"}
                 </button>
               </form>
+
+              <div className="mt-6 pt-6 border-t border-white/10">
+                <ImageUploadField
+                  label="Profile Avatar Image"
+                  purpose="avatar"
+                  value={user?.avatarUrl || ""}
+                  previewClassName="w-24 h-24 rounded-full object-cover mx-auto"
+                  onChange={async (url) => {
+                    try {
+                      const updated = await updateProfile({
+                        avatarUrl: url ? url : null,
+                      });
+                      updateUser({ avatarUrl: updated.avatarUrl ?? null });
+                      addToast(
+                        "success",
+                        url ? "Profile avatar updated!" : "Profile avatar removed."
+                      );
+                    } catch (err: unknown) {
+                      addToast(
+                        "error",
+                        err instanceof Error ? err.message : "Failed to save avatar."
+                      );
+                    }
+                  }}
+                />
+              </div>
             </div>
 
             {/* ── Member Since ── */}

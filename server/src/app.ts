@@ -11,9 +11,15 @@ import mentorRoutes from "./routes/mentor.routes";
 import publicRoutes from "./routes/public.routes";
 import userRoutes from "./routes/user.routes";
 import commentRoutes from "./routes/comment.routes";
+import uploadRoutes from "./routes/upload.routes";
+import notificationRoutes from "./routes/notification.routes";
+import { LOCAL_UPLOADS_DIR } from "./services/upload.service";
 
 export const createApp = (): Application => {
   const app = express();
+
+  // Trust first reverse proxy hop (Render/Vercel) for accurate client IP rate limiting
+  app.set("trust proxy", 1);
 
   // Production Security Headers
   app.use(securityHeaders);
@@ -26,6 +32,21 @@ export const createApp = (): Application => {
     cors({
       origin: config.clientUrl,
       credentials: true,
+    })
+  );
+
+  // Binary image upload route (mounted before JSON parser)
+  app.use("/api/uploads", uploadRoutes);
+
+  // Safe static serving for local development uploads
+  app.use(
+    "/uploads",
+    express.static(LOCAL_UPLOADS_DIR, {
+      fallthrough: false,
+      setHeaders: (res) => {
+        res.setHeader("X-Content-Type-Options", "nosniff");
+        res.setHeader("Cache-Control", "public, max-age=86400");
+      },
     })
   );
 
@@ -62,6 +83,7 @@ export const createApp = (): Application => {
   app.use("/api/comments", commentRoutes);
   app.use("/api/mentor", mentorRoutes);
   app.use("/api/public", publicRoutes);
+  app.use("/api/notifications", notificationRoutes);
 
   // Fallback 404
   app.use((_req: Request, res: Response) => {

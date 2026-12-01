@@ -4,16 +4,23 @@ import { prisma } from "../src/services/prisma";
 import jwt from "jsonwebtoken";
 import { config } from "../src/config";
 
-jest.mock("../src/services/prisma", () => ({
-  prisma: {
+jest.mock("../src/services/prisma", () => {
+  const mockPrisma: Record<string, unknown> = {
     submission: {
       count: jest.fn(),
       findMany: jest.fn(),
       findUnique: jest.fn(),
       update: jest.fn(),
     },
-  },
-}));
+    notification: {
+      create: jest.fn(),
+    },
+  };
+  mockPrisma.$transaction = jest.fn(async (fn: (tx: typeof mockPrisma) => Promise<unknown>) =>
+    fn(mockPrisma)
+  );
+  return { prisma: mockPrisma };
+});
 
 const app = createApp();
 

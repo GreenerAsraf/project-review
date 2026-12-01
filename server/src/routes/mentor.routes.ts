@@ -2,10 +2,12 @@ import { Router } from "express";
 import {
   getMentorSubmissions,
   updateSubmissionStatus,
+  getSubmissionReviews,
+  updateOwnReview,
 } from "../controllers/mentor.controller";
 import { authenticateJWT, requireRole } from "../middlewares/auth";
 import { validateRequest } from "../middlewares/validate";
-import { updateSubmissionStatusSchema } from "../schemas";
+import { updateSubmissionStatusSchema, updateReviewSchema } from "../schemas";
 
 const router = Router();
 
@@ -21,6 +23,16 @@ router.patch(
   "/submissions/:id/status",
   validateRequest(updateSubmissionStatusSchema),
   updateSubmissionStatus
+);
+
+// GET /api/mentor/submissions/:id/reviews - View all mentor reviews on a submission
+router.get("/submissions/:id/reviews", getSubmissionReviews);
+
+// PATCH /api/mentor/reviews/:reviewId - Edit own review
+router.patch(
+  "/reviews/:reviewId",
+  validateRequest(updateReviewSchema),
+  updateOwnReview
 );
 
 export default router;

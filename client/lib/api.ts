@@ -10,6 +10,18 @@ export interface User {
   createdAt?: string;
 }
 
+export interface SubmissionHistoryItem {
+  id: string;
+  eventType: string;
+  previousStatus: "PENDING" | "APPROVED" | "REJECTED";
+  newStatus: "PENDING" | "APPROVED" | "REJECTED";
+  rating?: number | null;
+  feedback?: string | null;
+  reviewedAt?: string | null;
+  note?: string | null;
+  createdAt: string;
+}
+
 export interface Submission {
   id: string;
   projectName: string;
@@ -23,6 +35,15 @@ export interface Submission {
   rating?: number | null;
   feedback?: string | null;
   reviewedAt?: string | null;
+  resubmittedAt?: string | null;
+  resubmissionCount?: number;
+  history?: SubmissionHistoryItem[];
+  githubStars?: number | null;
+  githubForks?: number | null;
+  githubLanguage?: string | null;
+  githubDescription?: string | null;
+  githubUpdatedAt?: string | null;
+  githubStatus?: string | null;
   createdAt: string;
   updatedAt: string;
   likesCount?: number;
@@ -84,12 +105,15 @@ export interface UserProfile {
   name: string;
   email: string;
   role: "STUDENT" | "MENTOR";
+  avatarUrl?: string | null;
+  emailVerified?: boolean;
   createdAt: string;
   updatedAt: string;
 }
 
 export interface UpdateProfilePayload {
   name?: string;
+  avatarUrl?: string | null;
   currentPassword?: string;
   newPassword?: string;
 }
@@ -105,6 +129,97 @@ export async function updateProfile(payload: UpdateProfilePayload): Promise<User
     body: JSON.stringify(payload),
   });
   return res.user;
+}
+
+export async function verifyEmail(token: string): Promise<{ message: string }> {
+  return apiRequest<{ message: string }>("/auth/verify-email", {
+    method: "POST",
+    body: JSON.stringify({ token }),
+  });
+}
+
+export async function resendVerification(email: string): Promise<{ message: string }> {
+  return apiRequest<{ message: string }>("/auth/resend-verification", {
+    method: "POST",
+    body: JSON.stringify({ email }),
+  });
+}
+
+export async function forgotPassword(email: string): Promise<{ message: string }> {
+  return apiRequest<{ message: string }>("/auth/forgot-password", {
+    method: "POST",
+    body: JSON.stringify({ email }),
+  });
+}
+
+export async function resetPassword(
+  token: string,
+  newPassword: string
+): Promise<{ message: string }> {
+  return apiRequest<{ message: string }>("/auth/reset-password", {
+    method: "POST",
+    body: JSON.stringify({ token, newPassword }),
+  });
+}
+
+export function uploadImageFile(
+  file: File,
+  purpose: "avatar" | "screenshot",
+  onProgress?: (percent: number) => void
+): Promise<{
+  url: string;
+  provider: string;
+  metadata: { format: string; width: number; height: number; sizeBytes: number };
+}> {
+  return new Promise((resolve, reject) => {
+    const allowedTypes = ["image/png", "image/jpeg", "image/webp"];
+    if (!allowedTypes.includes(file.type)) {
+      reject(new Error("Only PNG, JPEG, and WebP images are supported."));
+      return;
+    }
+
+    if (file.size > 5 * 1024 * 1024) {
+      reject(new Error("Image must be 5 MB or smaller."));
+      return;
+    }
+
+    const token =
+      typeof window !== "undefined" ? localStorage.getItem("token") : null;
+    if (!token) {
+      reject(new Error("You must be signed in to upload images."));
+      return;
+    }
+
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", `${API_BASE}/uploads/image?purpose=${purpose}`);
+    xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+    xhr.setRequestHeader("Content-Type", file.type || "application/octet-stream");
+
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && onProgress) {
+        onProgress(Math.round((event.loaded / event.total) * 100));
+      }
+    };
+
+    xhr.onload = () => {
+      try {
+        const parsed = JSON.parse(xhr.responseText || "{}");
+        if (xhr.status >= 200 && xhr.status < 300) {
+          resolve(parsed);
+        } else {
+          reject(new Error(parsed.message || "Failed to upload image."));
+        }
+      } catch {
+        reject(new Error("Invalid server response during image upload."));
+      }
+    };
+
+    xhr.onerror = () => {
+      reject(new Error("Network error occurred while uploading image."));
+    };
+
+    xhr.send(file);
+  });
 }
 
 // ── Showcase & Social API Methods ──────────────────────────────────────────
@@ -177,12 +292,68 @@ export async function deleteSubmission(
   });
 }
 
+export async function resubmitSubmission(
+  submissionId: string,
+  payload?: {
+    projectName?: string;
+    description?: string;
+    liveUrl?: string;
+    category?: string;
+    screenshotUrl?: string;
+    note?: string;
+  }
+): Promise<{ message: string; submission: Submission; historyEntry: SubmissionHistoryItem }> {
+  return apiRequest<{
+    message: string;
+    submission: Submission;
+    historyEntry: SubmissionHistoryItem;
+  }>(`/submissions/${submissionId}/resubmit`, {
+    method: "POST",
+    body: JSON.stringify(payload || {}),
+  });
+}
+
+export interface RubricScores {
+  codeQuality?: number;
+  architecture?: number;
+  uiUx?: number;
+  documentation?: number;
+  security?: number;
+  performance?: number;
+}
+
+export interface SubmissionReviewItem {
+  id: string;
+  submissionId: string;
+  reviewerId: string;
+  decision: "PENDING" | "APPROVED" | "REJECTED";
+  rating: number;
+  feedback?: string | null;
+  rubricScores?: RubricScores | null;
+  createdAt: string;
+  updatedAt: string;
+  reviewer?: {
+    id: string;
+    name: string;
+    email?: string;
+  };
+}
+
+export async function getSubmissionReviews(
+  submissionId: string
+): Promise<{ reviews: SubmissionReviewItem[] }> {
+  return apiRequest<{ reviews: SubmissionReviewItem[] }>(
+    `/mentor/submissions/${submissionId}/reviews`
+  );
+}
+
 export async function reviewSubmission(
   submissionId: string,
   payload: {
     status: "APPROVED" | "REJECTED";
     rating?: number;
     feedback?: string;
+    rubricScores?: RubricScores;
   }
 ): Promise<{ message: string; submission: Submission }> {
   return apiRequest<{ message: string; submission: Submission }>(
@@ -192,6 +363,89 @@ export async function reviewSubmission(
       body: JSON.stringify(payload),
     }
   );
+}
+
+export type NotificationType =
+  | "SUBMISSION_APPROVED"
+  | "SUBMISSION_REJECTED"
+  | "SUBMISSION_FEEDBACK"
+  | "PROJECT_LIKED"
+  | "PROJECT_COMMENTED";
+
+export interface NotificationItem {
+  id: string;
+  type: NotificationType;
+  title: string;
+  message: string;
+  link?: string | null;
+  submissionId?: string | null;
+  readAt?: string | null;
+  createdAt: string;
+  actor?: {
+    id: string;
+    name: string;
+    role: "STUDENT" | "MENTOR";
+    avatarUrl?: string | null;
+  } | null;
+}
+
+export interface NotificationsResponse {
+  notifications: NotificationItem[];
+  unreadCount: number;
+  pagination: PaginationMeta;
+}
+
+export async function getNotifications(params?: {
+  page?: number;
+  pageSize?: number;
+  unreadOnly?: boolean;
+}): Promise<NotificationsResponse> {
+  const query = new URLSearchParams();
+  if (params?.page) query.set("page", String(params.page));
+  if (params?.pageSize) query.set("pageSize", String(params.pageSize));
+  if (params?.unreadOnly) query.set("unreadOnly", "true");
+  const qs = query.toString();
+  return apiRequest<NotificationsResponse>(`/notifications${qs ? `?${qs}` : ""}`);
+}
+
+export async function getUnreadNotificationCount(): Promise<{ unreadCount: number }> {
+  return apiRequest<{ unreadCount: number }>("/notifications/unread-count");
+}
+
+export async function markNotificationRead(
+  notificationId: string
+): Promise<{ message: string; notification: NotificationItem }> {
+  return apiRequest<{ message: string; notification: NotificationItem }>(
+    `/notifications/${notificationId}/read`,
+    { method: "PATCH" }
+  );
+}
+
+export async function markAllNotificationsRead(): Promise<{
+  message: string;
+  updatedCount: number;
+}> {
+  return apiRequest<{ message: string; updatedCount: number }>(
+    "/notifications/read-all",
+    { method: "PATCH" }
+  );
+}
+
+export async function refreshSubmissionGitHub(submissionId: string): Promise<{
+  message: string;
+  cached: boolean;
+  github: {
+    githubStars: number | null;
+    githubForks: number | null;
+    githubLanguage: string | null;
+    githubDescription: string | null;
+    githubUpdatedAt: string | null;
+    githubStatus: string | null;
+  };
+}> {
+  return apiRequest(`/submissions/${submissionId}/github-refresh`, {
+    method: "POST",
+  });
 }
 
 export async function apiRequest<T>(

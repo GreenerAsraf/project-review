@@ -1,11 +1,19 @@
 import { Response } from "express";
+import { NotificationType } from "@prisma/client";
 import { prisma } from "../services/prisma";
 import {
   CreateSubmissionInput,
   UpdateSubmissionInput,
+  ResubmitSubmissionInput,
   CreateCommentInput,
 } from "../schemas";
 import { AuthenticatedRequest } from "../middlewares/auth";
+import { createNotificationInTx, truncateSnippet } from "../services/notification.service";
+import {
+  enrichSubmissionGitHubMetadata,
+  isMetadataStale,
+  scheduleGitHubEnrichment,
+} from "../services/githubMetadata.service";
 
 /**
  * Normalizes repository URL:
@@ -79,6 +87,9 @@ export const createSubmission = async (
       },
     });
 
+    // Non-blocking background enrichment for GitHub repository metrics
+    scheduleGitHubEnrichment(submission.id, submission.repoUrl);
+
     res.status(201).json({
       message: "Project submission created successfully",
       submission,
@@ -127,8 +138,30 @@ export const getMySubmissions = async (
         rating: true,
         feedback: true,
         reviewedAt: true,
+        resubmittedAt: true,
+        resubmissionCount: true,
+        githubStars: true,
+        githubForks: true,
+        githubLanguage: true,
+        githubDescription: true,
+        githubUpdatedAt: true,
+        githubStatus: true,
         createdAt: true,
         updatedAt: true,
+        history: {
+          orderBy: { createdAt: "desc" },
+          select: {
+            id: true,
+            eventType: true,
+            previousStatus: true,
+            newStatus: true,
+            rating: true,
+            feedback: true,
+            reviewedAt: true,
+            note: true,
+            createdAt: true,
+          },
+        },
       },
       orderBy: { createdAt: "desc" },
     });
@@ -207,7 +240,7 @@ export const updateSubmission = async (
       return;
     }
 
-    if (existing.status !== "PENDING") {
+    if (existing.status !== "PENDING" && existing.status !== "REJECTED") {
       res.status(400).json({
         message: `Cannot edit a submission that has already been ${existing.status.toLowerCase()}`,
       });
@@ -248,6 +281,129 @@ export const updateSubmission = async (
     });
   } catch (error) {
     console.error("Update submission error:", error);
+    res.status(500).json({ message: "An unexpected error occurred. Please try again later." });
+  }
+};
+
+/**
+ * Student endpoint: Resubmit a REJECTED submission for mentor review (REJECTED -> PENDING)
+ * Preserves previous review/feedback in SubmissionHistory inside a transaction.
+ * POST /api/submissions/:id/resubmit
+ */
+export const resubmitSubmission = async (
+  req: AuthenticatedRequest,
+  res: Response
+): Promise<void> => {
+  try {
+    if (!req.user || req.user.role !== "STUDENT") {
+      res.status(403).json({ message: "Forbidden: Only students can resubmit projects" });
+      return;
+    }
+
+    const id = req.params.id as string;
+    const { projectName, description, liveUrl, category, screenshotUrl, note } =
+      (req.body || {}) as ResubmitSubmissionInput;
+
+    const existing = await prisma.submission.findUnique({
+      where: { id },
+    });
+
+    if (!existing) {
+      res.status(404).json({ message: "Submission not found" });
+      return;
+    }
+
+    if (existing.studentId !== req.user.userId) {
+      res.status(403).json({ message: "Forbidden: You do not own this submission" });
+      return;
+    }
+
+    if (existing.status !== "REJECTED") {
+      res.status(400).json({
+        message: `Only rejected submissions can be resubmitted (current status: ${existing.status})`,
+      });
+      return;
+    }
+
+    const actorId = req.user.userId;
+
+    const result = await prisma.$transaction(async (tx) => {
+      const historyEntry = await tx.submissionHistory.create({
+        data: {
+          submissionId: existing.id,
+          eventType: "RESUBMITTED",
+          previousStatus: existing.status,
+          newStatus: "PENDING",
+          rating: existing.rating,
+          feedback: existing.feedback,
+          reviewedAt: existing.reviewedAt,
+          note: note && note.trim().length > 0 ? note.trim() : null,
+          actorId,
+        },
+        select: {
+          id: true,
+          eventType: true,
+          previousStatus: true,
+          newStatus: true,
+          rating: true,
+          feedback: true,
+          reviewedAt: true,
+          note: true,
+          createdAt: true,
+        },
+      });
+
+      const submission = await tx.submission.update({
+        where: { id: existing.id },
+        data: {
+          ...(projectName ? { projectName } : {}),
+          ...(description ? { description } : {}),
+          ...(liveUrl !== undefined
+            ? { liveUrl: liveUrl && liveUrl.trim().length > 0 ? liveUrl.trim() : null }
+            : {}),
+          ...(category ? { category } : {}),
+          ...(screenshotUrl !== undefined
+            ? {
+                screenshotUrl:
+                  screenshotUrl && screenshotUrl.trim().length > 0
+                    ? screenshotUrl.trim()
+                    : null,
+              }
+            : {}),
+          status: "PENDING",
+          resubmittedAt: new Date(),
+          resubmissionCount: { increment: 1 },
+        },
+        select: {
+          id: true,
+          projectName: true,
+          repoUrl: true,
+          liveUrl: true,
+          description: true,
+          category: true,
+          screenshotUrl: true,
+          status: true,
+          rating: true,
+          feedback: true,
+          reviewedAt: true,
+          resubmittedAt: true,
+          resubmissionCount: true,
+          studentId: true,
+          createdAt: true,
+          updatedAt: true,
+        },
+      });
+
+      return { submission, historyEntry };
+    });
+
+    res.status(200).json({
+      message: "Project resubmitted for mentor review",
+      submission: result.submission,
+      historyEntry: result.historyEntry,
+    });
+  } catch (error) {
+    console.error("Resubmit submission error:", error);
     res.status(500).json({ message: "An unexpected error occurred. Please try again later." });
   }
 };
@@ -313,7 +469,7 @@ export const toggleLikeSubmission = async (
 
     const submission = await prisma.submission.findUnique({
       where: { id: submissionId },
-      select: { id: true, status: true },
+      select: { id: true, status: true, studentId: true, projectName: true },
     });
 
     if (!submission) {
@@ -339,6 +495,7 @@ export const toggleLikeSubmission = async (
       });
 
       let liked = false;
+      let justCreatedLike = false;
 
       if (existingLike) {
         await tx.projectLike.deleteMany({
@@ -354,6 +511,7 @@ export const toggleLikeSubmission = async (
             },
           });
           liked = true;
+          justCreatedLike = true;
         } catch (err: unknown) {
           // Handle concurrent double-like race cleanly via unique constraint P2002
           if (
@@ -367,6 +525,18 @@ export const toggleLikeSubmission = async (
             throw err;
           }
         }
+      }
+
+      if (justCreatedLike && submission.studentId) {
+        await createNotificationInTx(tx, {
+          userId: submission.studentId,
+          actorId: userId,
+          submissionId,
+          type: NotificationType.PROJECT_LIKED,
+          title: "Someone liked your project",
+          message: `Your project "${submission.projectName || "Untitled"}" received a new like!`,
+          link: `/showcase?project=${submissionId}`,
+        });
       }
 
       const count = await tx.projectLike.count({
@@ -406,7 +576,7 @@ export const addComment = async (
 
     const submission = await prisma.submission.findUnique({
       where: { id: submissionId },
-      select: { id: true, status: true },
+      select: { id: true, status: true, studentId: true, projectName: true },
     });
 
     if (!submission) {
@@ -421,25 +591,44 @@ export const addComment = async (
       return;
     }
 
-    const comment = await prisma.projectComment.create({
-      data: {
-        submissionId,
-        userId: req.user.userId,
-        content: content.trim(),
-      },
-      select: {
-        id: true,
-        content: true,
-        createdAt: true,
-        userId: true,
-        user: {
-          select: {
-            id: true,
-            name: true,
-            role: true,
+    const actorId = req.user.userId;
+
+    const comment = await prisma.$transaction(async (tx) => {
+      const createdComment = await tx.projectComment.create({
+        data: {
+          submissionId,
+          userId: actorId,
+          content: content.trim(),
+        },
+        select: {
+          id: true,
+          content: true,
+          createdAt: true,
+          userId: true,
+          user: {
+            select: {
+              id: true,
+              name: true,
+              role: true,
+            },
           },
         },
-      },
+      });
+
+      if (submission.studentId) {
+        const commenterName = createdComment.user?.name || "Someone";
+        await createNotificationInTx(tx, {
+          userId: submission.studentId,
+          actorId,
+          submissionId,
+          type: NotificationType.PROJECT_COMMENTED,
+          title: "New comment on your project",
+          message: `${commenterName} commented on "${submission.projectName || "your project"}": "${truncateSnippet(content)}"`,
+          link: `/showcase?project=${submissionId}`,
+        });
+      }
+
+      return createdComment;
     });
 
     res.status(201).json({
@@ -490,5 +679,86 @@ export const deleteComment = async (
   } catch (error) {
     console.error("Delete comment error:", error);
     res.status(500).json({ message: "Failed to delete comment." });
+  }
+};
+
+/**
+ * Refresh cached GitHub metadata for a submission (owner or mentor).
+ * POST /api/submissions/:id/github-refresh
+ */
+export const refreshSubmissionGitHub = async (
+  req: AuthenticatedRequest,
+  res: Response
+): Promise<void> => {
+  try {
+    if (!req.user) {
+      res.status(401).json({ message: "Authentication required" });
+      return;
+    }
+
+    const id = req.params.id as string;
+    const submission = await prisma.submission.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        studentId: true,
+        repoUrl: true,
+        githubStars: true,
+        githubForks: true,
+        githubLanguage: true,
+        githubDescription: true,
+        githubUpdatedAt: true,
+        githubFetchedAt: true,
+        githubStatus: true,
+      },
+    });
+
+    if (!submission) {
+      res.status(404).json({ message: "Submission not found" });
+      return;
+    }
+
+    if (submission.studentId !== req.user.userId && req.user.role !== "MENTOR") {
+      res.status(403).json({
+        message: "Forbidden: You do not have permission to refresh this submission",
+      });
+      return;
+    }
+
+    if (!isMetadataStale(submission.githubFetchedAt) && submission.githubStatus === "OK") {
+      res.status(200).json({
+        message: "GitHub metadata is already up to date",
+        cached: true,
+        github: {
+          githubStars: submission.githubStars,
+          githubForks: submission.githubForks,
+          githubLanguage: submission.githubLanguage,
+          githubDescription: submission.githubDescription,
+          githubUpdatedAt: submission.githubUpdatedAt,
+          githubStatus: submission.githubStatus,
+        },
+      });
+      return;
+    }
+
+    const result = await enrichSubmissionGitHubMetadata(submission.id, submission.repoUrl, {
+      bypassCache: true,
+    });
+
+    res.status(200).json({
+      message: "GitHub metadata refreshed",
+      cached: false,
+      github: {
+        githubStars: result.stars,
+        githubForks: result.forks,
+        githubLanguage: result.language,
+        githubDescription: result.description,
+        githubUpdatedAt: result.updatedAt,
+        githubStatus: result.status,
+      },
+    });
+  } catch (error) {
+    console.error("Refresh GitHub metadata error:", error);
+    res.status(500).json({ message: "Failed to refresh GitHub metadata." });
   }
 };

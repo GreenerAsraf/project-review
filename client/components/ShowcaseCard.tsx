@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { Submission } from "@/lib/api";
 import { CoverImage } from "@/components/CoverImage";
 import { StarRating } from "@/components/StarRating";
+import { GitHubRepoBadges } from "@/components/GitHubRepoBadges";
 import {
   Heart,
   MessageCircle,
@@ -107,10 +108,18 @@ export function ShowcaseCard({
             {submission.description}
           </p>
 
+          <GitHubRepoBadges
+            stars={submission.githubStars}
+            forks={submission.githubForks}
+            language={submission.githubLanguage}
+            status={submission.githubStatus}
+            compact
+          />
+
           {/* Mentor Feedback Snippet Quote */}
           {submission.feedback && (
             <div className="p-2.5 rounded-xl bg-amber-500/5 border border-amber-500/20 text-[11px] text-amber-300/90 italic line-clamp-2">
-              "{submission.feedback}"
+              &ldquo;{submission.feedback}&rdquo;
             </div>
           )}
         </div>

@@ -5,6 +5,7 @@ import React, { useState } from "react";
 interface UserAvatarProps {
   name?: string | null;
   email?: string | null;
+  avatarUrl?: string | null;
   role?: "STUDENT" | "MENTOR" | string;
   size?: "xs" | "sm" | "md" | "lg" | "xl";
   floating?: boolean;
@@ -15,6 +16,7 @@ interface UserAvatarProps {
 export function UserAvatar({
   name,
   email,
+  avatarUrl: customAvatarUrl,
   role,
   size = "md",
   floating = true,
@@ -49,8 +51,11 @@ export function UserAvatar({
     .map((part) => part[0]?.toUpperCase())
     .join("") || displayName.slice(0, 2).toUpperCase();
 
-  // Avatar URL from DiceBear with fallback seed
-  const avatarUrl = `https://api.dicebear.com/7.x/bottts-neutral/svg?seed=${encodeURIComponent(displayName)}&radius=50&backgroundColor=1e293b,0f172a,1e1b4b`;
+  // Prefer uploaded custom avatar URL, otherwise fall back to DiceBear
+  const avatarUrl =
+    customAvatarUrl && customAvatarUrl.trim().length > 0
+      ? customAvatarUrl.trim()
+      : `https://api.dicebear.com/7.x/bottts-neutral/svg?seed=${encodeURIComponent(displayName)}&radius=50&backgroundColor=1e293b,0f172a,1e1b4b`;
 
   const isMentor = role === "MENTOR";
 

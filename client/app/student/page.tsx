@@ -2,12 +2,14 @@
 
 import React, { useEffect, useState, useCallback } from "react";
 import { useAuth } from "@/context/AuthContext";
-import { apiRequest, deleteSubmission, Submission } from "@/lib/api";
+import { apiRequest, deleteSubmission, resubmitSubmission, Submission } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { NavigationBar } from "@/components/NavigationBar";
 import { StarRating } from "@/components/StarRating";
+import { ImageUploadField } from "@/components/ImageUploadField";
+import { GitHubRepoBadges } from "@/components/GitHubRepoBadges";
 import {
   PROJECT_CATEGORIES,
   requiredHttpUrlSchema,
@@ -26,9 +28,8 @@ import {
   AlertCircle,
   Check,
   MessageSquareQuote,
-  Star,
-  Image as ImageIcon,
   Sparkles,
+  RotateCcw,
 } from "lucide-react";
 
 const CATEGORIES = PROJECT_CATEGORIES;
@@ -59,11 +60,13 @@ const editClientSchema = z.object({
 });
 
 export default function StudentDashboard() {
-  const { user, loading: authLoading, logout } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const router = useRouter();
 
   const [submissions, setSubmissions] = useState<Submission[]>([]);
   const [loading, setLoading] = useState(true);
+  const [resubmitNote, setResubmitNote] = useState("");
+  const [resubmittingId, setResubmittingId] = useState<string | null>(null);
 
   // Create Modal state
   const [showModal, setShowModal] = useState(false);
@@ -188,12 +191,12 @@ export default function StudentDashboard() {
     setEditCategory(sub.category || "Full Stack");
     setEditScreenshotUrl(sub.screenshotUrl || "");
     setEditLiveUrl(sub.liveUrl || "");
+    setResubmitNote("");
     setEditFieldErrors({});
   };
 
-  // Handle Edit Submit
-  const handleEditSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  // Handle Edit Submit (saves edits; if rejected and resubmitFlag=true, transitions REJECTED -> PENDING)
+  const submitEditOrResubmit = async (shouldResubmit: boolean) => {
     if (!editingSub) return;
     setEditFieldErrors({});
 
@@ -217,28 +220,58 @@ export default function StudentDashboard() {
     setEditSubmitting(true);
 
     try {
-      await apiRequest<{ message: string; submission: Submission }>(
-        `/submissions/${editingSub.id}`,
-        {
-          method: "PATCH",
-          body: JSON.stringify({
-            projectName: editProjectName,
-            description: editDescription,
-            category: editCategory,
-            screenshotUrl: editScreenshotUrl.trim() || undefined,
-            liveUrl: editLiveUrl.trim() || undefined,
-          }),
-        }
-      );
+      const payload = {
+        projectName: editProjectName,
+        description: editDescription,
+        category: editCategory,
+        screenshotUrl: editScreenshotUrl.trim() || undefined,
+        liveUrl: editLiveUrl.trim() || undefined,
+      };
 
-      showToast("Submission updated successfully!");
+      if (shouldResubmit && editingSub.status === "REJECTED") {
+        await resubmitSubmission(editingSub.id, {
+          ...payload,
+          note: resubmitNote.trim() || undefined,
+        });
+        showToast("Project updated and resubmitted for mentor review!");
+      } else {
+        await apiRequest<{ message: string; submission: Submission }>(
+          `/submissions/${editingSub.id}`,
+          {
+            method: "PATCH",
+            body: JSON.stringify(payload),
+          }
+        );
+        showToast("Submission updated successfully!");
+      }
+
       setEditingSub(null);
+      setResubmitNote("");
       fetchMySubmissions();
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Failed to update submission.";
       showToast(msg, "error");
     } finally {
       setEditSubmitting(false);
+    }
+  };
+
+  const handleEditSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitEditOrResubmit(editingSub?.status === "REJECTED");
+  };
+
+  const handleQuickResubmit = async (sub: Submission) => {
+    try {
+      setResubmittingId(sub.id);
+      await resubmitSubmission(sub.id);
+      showToast("Project resubmitted for mentor review!");
+      fetchMySubmissions();
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Failed to resubmit project.";
+      showToast(msg, "error");
+    } finally {
+      setResubmittingId(null);
     }
   };
 
@@ -501,6 +534,14 @@ export default function StudentDashboard() {
                           {sub.description}
                         </p>
 
+                        <GitHubRepoBadges
+                          stars={sub.githubStars}
+                          forks={sub.githubForks}
+                          language={sub.githubLanguage}
+                          status={sub.githubStatus}
+                          compact
+                        />
+
                         {/* Mentor Rating & Feedback Box */}
                         {(sub.rating || sub.feedback) && (
                           <div className="p-3.5 rounded-xl bg-amber-500/5 border border-amber-500/20 space-y-1.5">
@@ -519,9 +560,28 @@ export default function StudentDashboard() {
                             </div>
                             {sub.feedback && (
                               <p className="text-xs text-slate-200 italic leading-relaxed pt-1">
-                                "{sub.feedback}"
+                                &ldquo;{sub.feedback}&rdquo;
                               </p>
                             )}
+                          </div>
+                        )}
+
+                        {/* Resubmission History Trail (Task 7) */}
+                        {sub.history && sub.history.length > 0 && (
+                          <div className="p-3 rounded-xl bg-white/3 border border-white/10 space-y-1.5">
+                            <p className="text-[11px] font-semibold text-slate-300 flex items-center gap-1.5">
+                              <RotateCcw className="w-3 h-3 text-blue-400" />
+                              Resubmission History ({sub.resubmissionCount ?? sub.history.length})
+                            </p>
+                            {sub.history.slice(0, 2).map((h) => (
+                              <div key={h.id} className="text-[11px] text-slate-400 border-t border-white/5 pt-1">
+                                <span>
+                                  {h.previousStatus} → {h.newStatus} on{" "}
+                                  {new Date(h.createdAt).toLocaleDateString()}
+                                </span>
+                                {h.note && <p className="text-slate-300 italic">{h.note}</p>}
+                              </div>
+                            ))}
                           </div>
                         )}
                       </CardContent>
@@ -552,16 +612,27 @@ export default function StudentDashboard() {
                           )}
                         </div>
 
-                        {/* Edit & Delete Controls */}
+                        {/* Edit, Resubmit & Delete Controls */}
                         <div className="flex items-center gap-1">
-                          {isPending && (
+                          {(isPending || sub.status === "REJECTED") && (
                             <button
                               onClick={() => openEditModal(sub)}
                               className="p-1.5 text-xs text-slate-400 hover:text-white rounded-lg hover:bg-white/10 transition-colors flex items-center gap-1 cursor-pointer"
-                              title="Edit submission"
+                              title={sub.status === "REJECTED" ? "Edit & Resubmit" : "Edit submission"}
                             >
                               <Pencil className="w-3.5 h-3.5" />
-                              <span>Edit</span>
+                              <span>{sub.status === "REJECTED" ? "Revise" : "Edit"}</span>
+                            </button>
+                          )}
+                          {sub.status === "REJECTED" && (
+                            <button
+                              onClick={() => handleQuickResubmit(sub)}
+                              disabled={resubmittingId === sub.id}
+                              className="p-1.5 text-xs text-blue-400 hover:text-blue-300 rounded-lg hover:bg-blue-500/10 transition-colors flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                              title="Resubmit for Review"
+                            >
+                              <RotateCcw className="w-3.5 h-3.5" />
+                              <span>{resubmittingId === sub.id ? "Sending..." : "Resubmit"}</span>
                             </button>
                           )}
                           <button
@@ -661,35 +732,22 @@ export default function StudentDashboard() {
                   )}
                 </div>
 
-                {/* Screenshot URL */}
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-slate-300 flex items-center justify-between">
-                    <span>Cover Screenshot URL (Optional)</span>
-                    <span className="text-[10px] text-slate-500">Imgur / GitHub / CDN</span>
-                  </label>
+                {/* Screenshot Upload & URL Fallback */}
+                <div className="space-y-2">
+                  <ImageUploadField
+                    label="Cover Screenshot (Optional)"
+                    purpose="screenshot"
+                    value={screenshotUrl}
+                    onChange={(url) => setScreenshotUrl(url)}
+                  />
                   <Input
-                    placeholder="https://images.unsplash.com/..."
-                    className="bg-white/5 border-white/15 text-white placeholder:text-slate-500"
+                    placeholder="Or paste image URL (https://...)"
+                    className="bg-white/5 border-white/15 text-white placeholder:text-slate-500 text-xs"
                     value={screenshotUrl}
                     onChange={(e) => setScreenshotUrl(e.target.value)}
                   />
                   {fieldErrors.screenshotUrl && (
                     <p className="text-xs text-rose-400">{fieldErrors.screenshotUrl}</p>
-                  )}
-                  {screenshotUrl && (
-                    <div className="mt-2 h-24 rounded-lg overflow-hidden border border-white/10">
-                      <img
-                        src={screenshotUrl}
-                        alt="Preview"
-                        className="w-full h-full object-cover"
-                        onError={() =>
-                          setFieldErrors((prev) => ({
-                            ...prev,
-                            screenshotUrl: "Image failed to load from this URL",
-                          }))
-                        }
-                      />
-                    </div>
                   )}
                 </div>
 
@@ -743,14 +801,23 @@ export default function StudentDashboard() {
           <Card className="w-full max-w-lg bg-slate-900 border border-white/20 text-white shadow-2xl rounded-2xl max-h-[90vh] overflow-y-auto">
             <CardHeader>
               <CardTitle className="text-xl text-white font-bold flex items-center gap-2">
-                <Pencil className="w-4 h-4 text-blue-400" /> Edit Submission
+                <Pencil className="w-4 h-4 text-blue-400" />
+                {editingSub.status === "REJECTED" ? "Revise & Resubmit Project" : "Edit Submission"}
               </CardTitle>
               <CardDescription className="text-slate-400 text-xs">
-                Update project name, description, cover screenshot, or live demo URL while in PENDING status.
+                {editingSub.status === "REJECTED"
+                  ? "Address the mentor feedback below and resubmit your project for another review."
+                  : "Update project name, description, cover screenshot, or live demo URL while in PENDING status."}
               </CardDescription>
             </CardHeader>
             <form onSubmit={handleEditSubmit}>
               <CardContent className="space-y-4">
+                {editingSub.status === "REJECTED" && editingSub.feedback && (
+                  <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-xs text-rose-200 space-y-1">
+                    <p className="font-semibold text-rose-300">Previous Mentor Feedback:</p>
+                    <p className="italic">{editingSub.feedback}</p>
+                  </div>
+                )}
                 <div className="space-y-1">
                   <label className="text-xs font-semibold text-slate-300">Project Name *</label>
                   <Input
@@ -807,15 +874,18 @@ export default function StudentDashboard() {
                   )}
                 </div>
 
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-slate-300">
-                    Cover Screenshot URL (Optional)
-                  </label>
+                <div className="space-y-2">
+                  <ImageUploadField
+                    label="Cover Screenshot (Optional)"
+                    purpose="screenshot"
+                    value={editScreenshotUrl}
+                    onChange={(url) => setEditScreenshotUrl(url)}
+                  />
                   <Input
                     value={editScreenshotUrl}
                     onChange={(e) => setEditScreenshotUrl(e.target.value)}
-                    placeholder="https://..."
-                    className="bg-white/5 border-white/15 text-white"
+                    placeholder="Or paste image URL (https://...)"
+                    className="bg-white/5 border-white/15 text-white text-xs"
                   />
                   {editFieldErrors.screenshotUrl && (
                     <p className="text-xs text-rose-400">{editFieldErrors.screenshotUrl}</p>
@@ -837,6 +907,21 @@ export default function StudentDashboard() {
                     <p className="text-xs text-rose-400">{editFieldErrors.description}</p>
                   )}
                 </div>
+
+                {editingSub.status === "REJECTED" && (
+                  <div className="space-y-1">
+                    <label className="text-xs font-semibold text-slate-300">
+                      Resubmission Note (Optional)
+                    </label>
+                    <Input
+                      value={resubmitNote}
+                      onChange={(e) => setResubmitNote(e.target.value)}
+                      placeholder="Briefly describe what you fixed or improved..."
+                      maxLength={1000}
+                      className="bg-white/5 border-white/15 text-white"
+                    />
+                  </div>
+                )}
               </CardContent>
               <div className="flex items-center justify-end space-x-2 p-6 pt-0 border-t border-white/10 mt-4">
                 <Button
@@ -847,12 +932,27 @@ export default function StudentDashboard() {
                 >
                   Cancel
                 </Button>
+                {editingSub.status === "REJECTED" && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={editSubmitting}
+                    onClick={() => submitEditOrResubmit(false)}
+                    className="border-white/20 text-white hover:bg-white/10 cursor-pointer"
+                  >
+                    Save Draft
+                  </Button>
+                )}
                 <Button
                   type="submit"
                   disabled={editSubmitting}
                   className="bg-blue-600 hover:bg-blue-500 font-semibold cursor-pointer"
                 >
-                  {editSubmitting ? "Saving..." : "Save Changes"}
+                  {editSubmitting
+                    ? "Submitting..."
+                    : editingSub.status === "REJECTED"
+                    ? "Save & Resubmit for Review"
+                    : "Save Changes"}
                 </Button>
               </div>
             </form>
@@ -871,7 +971,7 @@ export default function StudentDashboard() {
               <CardDescription className="text-slate-400 text-xs">
                 Are you sure you want to permanently delete{" "}
                 <span className="font-semibold text-white">
-                  "{confirmDeleteSub.projectName}"
+                  &ldquo;{confirmDeleteSub.projectName}&rdquo;
                 </span>
                 ? This action will remove all reviews, comments, and likes.
               </CardDescription>

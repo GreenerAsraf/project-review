@@ -20,17 +20,37 @@ enum SubmissionStatus {
   REJECTED
 }
 
+enum AuthTokenType {
+  EMAIL_VERIFICATION
+  PASSWORD_RESET
+}
+
+enum NotificationType {
+  SUBMISSION_APPROVED
+  SUBMISSION_REJECTED
+  SUBMISSION_FEEDBACK
+  PROJECT_LIKED
+  PROJECT_COMMENTED
+}
+
 model User {
-  id           String           @id @default(uuid())
-  name         String
-  email        String           @unique
-  passwordHash String
-  role         Role             @default(STUDENT)
-  submissions  Submission[]     @relation("StudentSubmissions")
-  likes        ProjectLike[]    @relation("UserLikes")
-  comments     ProjectComment[] @relation("UserComments")
-  createdAt    DateTime         @default(now())
-  updatedAt    DateTime         @updatedAt
+  id                     String             @id @default(uuid())
+  name                   String
+  email                  String             @unique
+  passwordHash           String
+  role                   Role               @default(STUDENT)
+  avatarUrl              String?
+  emailVerified          Boolean            @default(false)
+  emailVerifiedAt        DateTime?
+  submissions            Submission[]       @relation("StudentSubmissions")
+  likes                  ProjectLike[]      @relation("UserLikes")
+  comments               ProjectComment[]   @relation("UserComments")
+  authTokens             AuthToken[]        @relation("UserAuthTokens")
+  reviews                SubmissionReview[] @relation("MentorReviews")
+  notifications          Notification[]     @relation("UserNotifications")
+  triggeredNotifications Notification[]     @relation("NotificationActors")
+  createdAt              DateTime           @default(now())
+  updatedAt              DateTime           @updatedAt
 
   @@index([email])
 }
@@ -49,13 +69,29 @@ model Submission {
   status        SubmissionStatus @default(PENDING)
 
   // ── Mentor Evaluation ─────────────────────────────
-  rating        Int?             // 1 to 5 stars
-  feedback      String?          @db.Text
-  reviewedAt    DateTime?
+  rating            Int?             // 1 to 5 stars
+  feedback          String?          @db.Text
+  reviewedAt        DateTime?
 
-  // ── Social Relations ──────────────────────────────
-  likes         ProjectLike[]    @relation("SubmissionLikes")
-  comments      ProjectComment[] @relation("SubmissionComments")
+  // ── Resubmission Tracking ─────────────────────────
+  resubmittedAt     DateTime?
+  resubmissionCount Int              @default(0)
+
+  // ── Cached GitHub Metadata ────────────────────────
+  githubStars       Int?
+  githubForks       Int?
+  githubLanguage    String?
+  githubDescription String?          @db.Text
+  githubUpdatedAt   DateTime?
+  githubFetchedAt   DateTime?
+  githubStatus      String?
+
+  // ── Social & History Relations ────────────────────
+  likes             ProjectLike[]       @relation("SubmissionLikes")
+  comments          ProjectComment[]    @relation("SubmissionComments")
+  history           SubmissionHistory[] @relation("SubmissionHistory")
+  reviews           SubmissionReview[]  @relation("SubmissionReviews")
+  notifications     Notification[]      @relation("SubmissionNotifications")
 
   createdAt     DateTime         @default(now())
   updatedAt     DateTime         @updatedAt
@@ -88,4 +124,71 @@ model ProjectComment {
   createdAt    DateTime   @default(now())
 
   @@index([submissionId])
+}
+
+model SubmissionHistory {
+  id             String           @id @default(uuid())
+  submissionId   String
+  submission     Submission       @relation("SubmissionHistory", fields: [submissionId], references: [id], onDelete: Cascade)
+  eventType      String           // e.g. "RESUBMITTED"
+  previousStatus SubmissionStatus
+  newStatus      SubmissionStatus
+  rating         Int?
+  feedback       String?          @db.Text
+  reviewedAt     DateTime?
+  note           String?          @db.Text
+  actorId        String
+  createdAt      DateTime         @default(now())
+
+  @@index([submissionId])
+}
+
+model AuthToken {
+  id        String        @id @default(uuid())
+  userId    String
+  user      User          @relation("UserAuthTokens", fields: [userId], references: [id], onDelete: Cascade)
+  type      AuthTokenType
+  tokenHash String        @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime      @default(now())
+
+  @@index([userId, type])
+}
+
+model SubmissionReview {
+  id           String           @id @default(uuid())
+  submissionId String
+  submission   Submission       @relation("SubmissionReviews", fields: [submissionId], references: [id], onDelete: Cascade)
+  reviewerId   String
+  reviewer     User             @relation("MentorReviews", fields: [reviewerId], references: [id], onDelete: Cascade)
+  decision     SubmissionStatus
+  rating       Int
+  feedback     String?          @db.Text
+  rubricScores Json?
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+
+  @@unique([submissionId, reviewerId], name: "unique_submission_reviewer")
+  @@index([submissionId])
+  @@index([reviewerId])
+}
+
+model Notification {
+  id           String           @id @default(uuid())
+  userId       String
+  user         User             @relation("UserNotifications", fields: [userId], references: [id], onDelete: Cascade)
+  actorId      String?
+  actor        User?            @relation("NotificationActors", fields: [actorId], references: [id], onDelete: SetNull)
+  submissionId String?
+  submission   Submission?      @relation("SubmissionNotifications", fields: [submissionId], references: [id], onDelete: Cascade)
+  type         NotificationType
+  title        String
+  message      String           @db.Text
+  link         String?
+  readAt       DateTime?
+  createdAt    DateTime         @default(now())
+
+  @@index([userId, readAt, createdAt])
+  @@index([userId, createdAt])
 }

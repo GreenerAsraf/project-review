@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { UserProfileMenu } from "@/components/UserProfileMenu";
+import { NotificationBell } from "@/components/NotificationBell";
 import {
   GraduationCap,
   Home,
@@ -185,6 +186,9 @@ export function NavigationBar({
         <div className="flex items-center gap-2 sm:gap-3 shrink-0">
           {/* Page-Specific Action (e.g. + New Project) */}
           {rightContent}
+
+          {/* In-App Notification Bell (only shown when authenticated) */}
+          {showUserMenu && <NotificationBell variant={variant} />}
 
           {/* User Profile Menu (Signed in: Name + Floating Round Image | Signed out: Sign In) */}
           {showUserMenu && <UserProfileMenu variant={variant} />}

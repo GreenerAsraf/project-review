@@ -104,6 +104,7 @@ export function UserProfileMenu({ className = "" }: UserProfileMenuProps) {
         <UserAvatar
           name={user.name}
           email={user.email}
+          avatarUrl={user.avatarUrl}
           role={user.role}
           size="sm"
           floating={true}
@@ -146,6 +147,7 @@ export function UserProfileMenu({ className = "" }: UserProfileMenuProps) {
             <UserAvatar
               name={user.name}
               email={user.email}
+              avatarUrl={user.avatarUrl}
               role={user.role}
               size="md"
               floating={true}
