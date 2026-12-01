@@ -163,8 +163,7 @@ export const getSubmissionById = async (
     // Public showcase projects can be viewed by anyone; pending/rejected can only be viewed by owner or mentor
     if (
       submission.status !== "APPROVED" &&
-      req.user?.role === "STUDENT" &&
-      submission.studentId !== req.user.userId
+      (!req.user || (req.user.role !== "MENTOR" && submission.studentId !== req.user.userId))
     ) {
       res.status(403).json({ message: "Forbidden: You cannot view this submission" });
       return;
@@ -322,37 +321,59 @@ export const toggleLikeSubmission = async (
       return;
     }
 
-    // Check if like exists
-    const existingLike = await prisma.projectLike.findUnique({
-      where: {
-        unique_submission_like: {
-          submissionId,
-          userId,
-        },
-      },
-    });
-
-    let isLiked = false;
-
-    if (existingLike) {
-      // Unlike
-      await prisma.projectLike.delete({
-        where: { id: existingLike.id },
+    if (submission.status !== "APPROVED") {
+      res.status(403).json({
+        message: "Forbidden: Only approved projects can receive likes",
       });
-      isLiked = false;
-    } else {
-      // Like
-      await prisma.projectLike.create({
-        data: {
-          submissionId,
-          userId,
-        },
-      });
-      isLiked = true;
+      return;
     }
 
-    const likesCount = await prisma.projectLike.count({
-      where: { submissionId },
+    const { isLiked, likesCount } = await prisma.$transaction(async (tx) => {
+      const existingLike = await tx.projectLike.findUnique({
+        where: {
+          unique_submission_like: {
+            submissionId,
+            userId,
+          },
+        },
+      });
+
+      let liked = false;
+
+      if (existingLike) {
+        await tx.projectLike.deleteMany({
+          where: { submissionId, userId },
+        });
+        liked = false;
+      } else {
+        try {
+          await tx.projectLike.create({
+            data: {
+              submissionId,
+              userId,
+            },
+          });
+          liked = true;
+        } catch (err: unknown) {
+          // Handle concurrent double-like race cleanly via unique constraint P2002
+          if (
+            typeof err === "object" &&
+            err !== null &&
+            "code" in err &&
+            err.code === "P2002"
+          ) {
+            liked = true;
+          } else {
+            throw err;
+          }
+        }
+      }
+
+      const count = await tx.projectLike.count({
+        where: { submissionId },
+      });
+
+      return { isLiked: liked, likesCount: count };
     });
 
     res.status(200).json({
@@ -385,11 +406,18 @@ export const addComment = async (
 
     const submission = await prisma.submission.findUnique({
       where: { id: submissionId },
-      select: { id: true },
+      select: { id: true, status: true },
     });
 
     if (!submission) {
       res.status(404).json({ message: "Project not found" });
+      return;
+    }
+
+    if (submission.status !== "APPROVED") {
+      res.status(403).json({
+        message: "Forbidden: Only approved projects can receive comments",
+      });
       return;
     }
 

@@ -312,11 +312,18 @@ export const getSubmissionComments = async (
 
     const submission = await prisma.submission.findUnique({
       where: { id },
-      select: { id: true },
+      select: { id: true, status: true },
     });
 
     if (!submission) {
       res.status(404).json({ message: "Project not found" });
+      return;
+    }
+
+    if (submission.status !== "APPROVED") {
+      res.status(403).json({
+        message: "Forbidden: Comments are only available for approved showcase projects",
+      });
       return;
     }
 

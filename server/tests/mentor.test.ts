@@ -127,7 +127,52 @@ describe("Prompt 3A: Mentor Dashboard API Tests", () => {
       expect(prisma.submission.update).toHaveBeenCalledWith(
         expect.objectContaining({
           where: { id: "sub-101" },
-          data: { status: "APPROVED" },
+          data: expect.objectContaining({
+            status: "APPROVED",
+            rating: null,
+            feedback: null,
+            reviewedAt: expect.any(Date),
+          }),
+        })
+      );
+    });
+
+    it("should allow a MENTOR to evaluate a submission with rating and feedback", async () => {
+      (prisma.submission.findUnique as jest.Mock).mockResolvedValue({
+        id: "sub-102",
+        status: "PENDING",
+      });
+
+      (prisma.submission.update as jest.Mock).mockResolvedValue({
+        id: "sub-102",
+        projectName: "Showcase App",
+        status: "APPROVED",
+        rating: 5,
+        feedback: "Clean architecture and great UX!",
+        reviewedAt: new Date(),
+        student: { id: "student-1", name: "John Student", email: "john@example.com" },
+      });
+
+      const res = await request(app)
+        .patch("/api/mentor/submissions/sub-102/status")
+        .set("Authorization", `Bearer ${mentorToken}`)
+        .send({
+          status: "APPROVED",
+          rating: 5,
+          feedback: "Clean architecture and great UX!",
+        });
+
+      expect(res.status).toBe(200);
+      expect(res.body.submission.rating).toBe(5);
+      expect(prisma.submission.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: "sub-102" },
+          data: expect.objectContaining({
+            status: "APPROVED",
+            rating: 5,
+            feedback: "Clean architecture and great UX!",
+            reviewedAt: expect.any(Date),
+          }),
         })
       );
     });

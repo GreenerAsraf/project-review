@@ -1,11 +1,9 @@
 import dotenv from "dotenv";
-dotenv.config();
+import { validateEnv, AppConfig } from "./env";
 
-export const config = {
-  port: process.env.PORT || 5000,
-  nodeEnv: process.env.NODE_ENV || "development",
-  clientUrl: process.env.CLIENT_URL || "http://localhost:3000",
-  jwtSecret: process.env.JWT_SECRET || "default_dev_secret_key_change_in_production",
-  jwtExpiresIn: process.env.JWT_EXPIRES_IN || "1d",
-  databaseUrl: process.env.DATABASE_URL || "",
-};
+// Load .env only outside test runner unless already provided, or allow dotenv defaults without overriding existing env
+dotenv.config({ quiet: true });
+
+export { validateEnv, type AppConfig };
+
+export const config: AppConfig = validateEnv(process.env);

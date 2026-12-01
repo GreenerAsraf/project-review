@@ -8,6 +8,11 @@ import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/com
 import { Input } from "@/components/ui/input";
 import { NavigationBar } from "@/components/NavigationBar";
 import { StarRating } from "@/components/StarRating";
+import {
+  PROJECT_CATEGORIES,
+  requiredHttpUrlSchema,
+  optionalHttpUrlSchema,
+} from "@/lib/validation";
 import { useRouter } from "next/navigation";
 import { z } from "zod";
 import {
@@ -26,57 +31,31 @@ import {
   Sparkles,
 } from "lucide-react";
 
-const CATEGORIES = [
-  "Full Stack",
-  "Frontend",
-  "API & Backend",
-  "Mobile",
-  "UI/UX",
-] as const;
+const CATEGORIES = PROJECT_CATEGORIES;
 
 const submissionClientSchema = z.object({
   projectName: z.string().trim().min(3, "Project name must be at least 3 characters long"),
   description: z.string().trim().min(10, "Description must be at least 10 characters long"),
   category: z.enum(CATEGORIES).optional(),
-  screenshotUrl: z
-    .string()
-    .trim()
-    .url("Please enter a valid image URL (e.g. https://...)")
-    .refine((url) => /^https?:\/\//i.test(url), "Must begin with http:// or https://")
-    .optional()
-    .or(z.literal("")),
-  repoUrl: z
-    .string()
-    .trim()
-    .url("Please enter a valid URL (e.g. https://github.com/user/repo)")
-    .refine((url) => /^https?:\/\//i.test(url), "Must begin with http:// or https://"),
-  liveUrl: z
-    .string()
-    .trim()
-    .url("Please enter a valid live preview URL")
-    .refine((url) => /^https?:\/\//i.test(url), "Must begin with http:// or https://")
-    .optional()
-    .or(z.literal("")),
+  screenshotUrl: optionalHttpUrlSchema(
+    "Please enter a valid image URL starting with http:// or https://"
+  ),
+  repoUrl: requiredHttpUrlSchema("Please enter a valid URL (e.g. https://github.com/user/repo)"),
+  liveUrl: optionalHttpUrlSchema(
+    "Please enter a valid live preview URL starting with http:// or https://"
+  ),
 });
 
 const editClientSchema = z.object({
   projectName: z.string().trim().min(3, "Project name must be at least 3 characters long"),
   description: z.string().trim().min(10, "Description must be at least 10 characters long"),
   category: z.enum(CATEGORIES).optional(),
-  screenshotUrl: z
-    .string()
-    .trim()
-    .url("Please enter a valid image URL (e.g. https://...)")
-    .refine((url) => /^https?:\/\//i.test(url), "Must begin with http:// or https://")
-    .optional()
-    .or(z.literal("")),
-  liveUrl: z
-    .string()
-    .trim()
-    .url("Please enter a valid live preview URL")
-    .refine((url) => /^https?:\/\//i.test(url), "Must begin with http:// or https://")
-    .optional()
-    .or(z.literal("")),
+  screenshotUrl: optionalHttpUrlSchema(
+    "Please enter a valid image URL starting with http:// or https://"
+  ),
+  liveUrl: optionalHttpUrlSchema(
+    "Please enter a valid live preview URL starting with http:// or https://"
+  ),
 });
 
 export default function StudentDashboard() {

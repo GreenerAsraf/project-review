@@ -1,5 +1,37 @@
 import { z } from "zod";
 
+/**
+ * Reusable HTTP/HTTPS protocol check using standard URL parsing.
+ * Rejects javascript:, data:, ftp:, file:, blob:, vbscript:, etc.
+ */
+export function isSafeHttpUrl(value: string): boolean {
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === "http:" || parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+export function requiredHttpUrlSchema(invalidMsg: string) {
+  return z
+    .string()
+    .trim()
+    .url(invalidMsg)
+    .refine(isSafeHttpUrl, "URL must use http:// or https:// protocol");
+}
+
+export function optionalHttpUrlSchema(invalidMsg: string) {
+  return z
+    .string()
+    .trim()
+    .refine(
+      (val) => val === "" || (z.string().url().safeParse(val).success && isSafeHttpUrl(val)),
+      invalidMsg
+    )
+    .optional();
+}
+
 // Strict signup schema: Public registration ONLY allows STUDENT role
 export const registerSchema = z.object({
   name: z
@@ -40,33 +72,14 @@ export const createSubmissionSchema = z.object({
     .trim()
     .min(10, "Description must be at least 10 characters long")
     .max(5000, "Description cannot exceed 5000 characters"),
-  repoUrl: z
-    .string()
-    .trim()
-    .url("Valid repository URL is required")
-    .refine(
-      (url) => /^https?:\/\//i.test(url),
-      "Repository URL must use http or https protocol"
-    ),
-  liveUrl: z
-    .string()
-    .trim()
-    .url("Valid live URL is required")
-    .refine(
-      (url) => /^https?:\/\//i.test(url),
-      "Live URL must use http or https protocol"
-    )
-    .optional()
-    .or(z.literal("")),
+  repoUrl: requiredHttpUrlSchema("Valid repository URL is required"),
+  liveUrl: optionalHttpUrlSchema("Live URL must be a valid http:// or https:// URL"),
   category: z
     .enum(["Full Stack", "Frontend", "API & Backend", "Mobile", "UI/UX"])
     .optional(),
-  screenshotUrl: z
-    .string()
-    .trim()
-    .url("Screenshot URL must be a valid URL starting with http:// or https://")
-    .optional()
-    .or(z.literal("")),
+  screenshotUrl: optionalHttpUrlSchema(
+    "Screenshot URL must be a valid URL starting with http:// or https://"
+  ),
 });
 
 // Mentor review / evaluation schema — includes star rating and feedback
@@ -102,25 +115,13 @@ export const updateSubmissionSchema = z.object({
     .min(10, "Description must be at least 10 characters long")
     .max(5000, "Description cannot exceed 5000 characters")
     .optional(),
-  liveUrl: z
-    .string()
-    .trim()
-    .url("Valid live URL is required")
-    .refine(
-      (url) => /^https?:\/\//i.test(url),
-      "Live URL must use http or https protocol"
-    )
-    .optional()
-    .or(z.literal("")),
+  liveUrl: optionalHttpUrlSchema("Live URL must be a valid http:// or https:// URL"),
   category: z
     .enum(["Full Stack", "Frontend", "API & Backend", "Mobile", "UI/UX"])
     .optional(),
-  screenshotUrl: z
-    .string()
-    .trim()
-    .url("Screenshot URL must be a valid URL starting with http:// or https://")
-    .optional()
-    .or(z.literal("")),
+  screenshotUrl: optionalHttpUrlSchema(
+    "Screenshot URL must be a valid URL starting with http:// or https://"
+  ),
 });
 
 // User profile and password update schema

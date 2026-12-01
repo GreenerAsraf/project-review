@@ -1,9 +1,13 @@
 import { createApp } from "./app";
-import { config } from "./config";
+import { config, validateEnv } from "./config";
+
+// Fail fast if environment configuration is invalid before accepting traffic
+const validatedConfig = validateEnv(process.env);
 
 const app = createApp();
 
-app.listen(config.port, () => {
-  console.log(`🚀 Server running on http://localhost:${config.port}`);
-  console.log(`📡 Environment: ${config.nodeEnv}`);
+app.listen(validatedConfig.port, () => {
+  console.log(`🚀 Server running on http://localhost:${validatedConfig.port}`);
+  console.log(`📡 Environment: ${validatedConfig.nodeEnv}`);
+  console.log(`🌐 Allowed Client Origin: ${config.clientUrl}`);
 });
