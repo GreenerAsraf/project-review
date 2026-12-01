@@ -2,7 +2,6 @@
 
 import React, { useState, useRef, useEffect } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
 import { UserAvatar } from "@/components/UserAvatar";
 import { Button } from "@/components/ui/button";
@@ -22,11 +21,10 @@ interface UserProfileMenuProps {
   variant?: "dark" | "light";
 }
 
-export function UserProfileMenu({ className = "", variant = "dark" }: UserProfileMenuProps) {
+export function UserProfileMenu({ className = "" }: UserProfileMenuProps) {
   const { user, logout, loading } = useAuth();
   const [isOpen, setIsOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
-  const router = useRouter();
 
   // Close when clicking outside
   useEffect(() => {

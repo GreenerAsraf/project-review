@@ -5,6 +5,9 @@ export interface User {
   name: string;
   email: string;
   role: "STUDENT" | "MENTOR";
+  avatarUrl?: string | null;
+  emailVerified?: boolean;
+  createdAt?: string;
 }
 
 export interface Submission {

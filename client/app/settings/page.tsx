@@ -69,11 +69,12 @@ function SettingsSkeleton() {
 
 /* ─── Main Page ──────────────────────────────────────────────── */
 export default function SettingsPage() {
-  const { user, loading: authLoading } = useAuth();
+  const { user, loading: authLoading, updateUser } = useAuth();
   const router = useRouter();
 
-  // Profile form state
-  const [name, setName] = useState("");
+  // Profile form state (draft avoids synchronous setState inside useEffect)
+  const [draftName, setDraftName] = useState<string | null>(null);
+  const name = draftName ?? user?.name ?? "";
   const [savingProfile, setSavingProfile] = useState(false);
 
   // Password form state
@@ -89,9 +90,6 @@ export default function SettingsPage() {
     if (!authLoading && !user) {
       router.push("/login");
     }
-    if (user) {
-      setName(user.name);
-    }
   }, [authLoading, user, router]);
 
   const addToast = (type: "success" | "error", message: string) => {
@@ -105,19 +103,27 @@ export default function SettingsPage() {
   /* ── Save display name ── */
   const handleSaveName = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim()) {
+    const trimmed = name.trim();
+    if (!trimmed) {
       addToast("error", "Name cannot be empty.");
       return;
     }
-    if (name.trim() === user?.name) {
+    if (trimmed.length < 2) {
+      addToast("error", "Name must be at least 2 characters.");
+      return;
+    }
+    if (trimmed === user?.name) {
       addToast("error", "No changes to save.");
       return;
     }
 
     setSavingProfile(true);
     try {
-      const payload: UpdateProfilePayload = { name: name.trim() };
-      await updateProfile(payload);
+      const payload: UpdateProfilePayload = { name: trimmed };
+      const updatedUser = await updateProfile(payload);
+      // Immediately synchronize global AuthContext, NavigationBar, and UserProfileMenu
+      updateUser({ name: updatedUser.name });
+      setDraftName(null);
       addToast("success", "Display name updated successfully!");
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Failed to update name.";
@@ -271,7 +277,7 @@ export default function SettingsPage() {
                     id="name"
                     type="text"
                     value={name}
-                    onChange={(e) => setName(e.target.value)}
+                    onChange={(e) => setDraftName(e.target.value)}
                     placeholder="Enter your display name"
                     maxLength={80}
                     className="w-full bg-slate-800 border border-white/10 rounded-xl px-4 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500/50 transition-all"
@@ -396,11 +402,11 @@ export default function SettingsPage() {
               <Calendar className="w-3.5 h-3.5" />
               <span>
                 Member since{" "}
-                {user
-                  ? new Date(user.id.substring(0, 8) === "" ? Date.now() : Date.now()).toLocaleDateString(
-                      "en-US",
-                      { year: "numeric", month: "long" }
-                    )
+                {user?.createdAt
+                  ? new Date(user.createdAt).toLocaleDateString("en-US", {
+                      year: "numeric",
+                      month: "long",
+                    })
                   : "—"}
               </span>
             </div>
